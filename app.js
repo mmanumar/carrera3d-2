@@ -83,15 +83,43 @@ function validateManifest(m) {
       m.cycle <= 0 || m.cx <= 0 || m.cx >= 1 || m.g <= 0 || m.g > 1 ||
       m.stand <= 0 || m.stand > m.h) throw new Error('Manifiesto de avatar inválido');
 }
+// Red móvil: cada petición con tiempo de espera y reintentos.
+// Sin esto, una petición colgada dejaba la carga del avatar parada para siempre.
+async function fetchWithTimeout(url, signal, ms) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal.reason);
+  if (signal.aborted) controller.abort(signal.reason);
+  else signal.addEventListener('abort', onAbort);
+  const timer = setTimeout(() => controller.abort(new Error('Tiempo de espera agotado (20 s): ' + url)), ms);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+async function getResponse(url, signal) {
+  const maxAttempts = 3;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetchWithTimeout(url, signal, 20000);
+      if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + url);
+      return response;
+    } catch (error) {
+      if (signal.aborted || attempt >= maxAttempts) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 800 * attempt));
+    }
+  }
+}
 async function getBlob(url, signal) {
-  const response = await fetch(url, { signal });
-  if (!response.ok) throw new Error('HTTP ' + response.status + ': ' + url);
-  return response.blob();
+  return (await getResponse(url, signal)).blob();
 }
 async function decodeFrame(blob, m) {
   // Reducir solo la copia en memoria en móviles, nunca los WebP originales.
+  // Reducir solo la copia en memoria en móviles, nunca los WebP originales.
+  // En móviles de 4 GB o menos, mitad de resolución (~43 MB por avatar en vez de ~96 MB).
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth <= 760;
-  const factor = navigator.deviceMemory && navigator.deviceMemory <= 2 ? 0.5 : mobile ? 0.75 : 1;
+  const factor = navigator.deviceMemory && navigator.deviceMemory <= 4 ? 0.5 : mobile ? 0.75 : 1;
   const w = Math.round(m.w * factor), h = Math.round(m.h * factor);
   if (typeof createImageBitmap === 'function') {
     try {
@@ -115,8 +143,7 @@ async function decodeFrame(blob, m) {
 }
 async function loadAvatar(n, job) {
   const A = AV[n], signal = job.controller.signal;
-  const r = await fetch(A.dir + '/frames.json', { signal });
-  if (!r.ok) throw new Error('HTTP ' + r.status + ': manifiesto');
+  const r = await getResponse(A.dir + '/frames.json', signal);
   const m = await r.json();
   checkJob(job); validateManifest(m);
   let next = 0, loaded = 0;
@@ -137,7 +164,7 @@ async function loadAvatar(n, job) {
       job.frames[i] = frame;
       loaded++;
       // Actualizaciones limitadas del DOM/lector de pantalla.
-      if (loaded % 12 === 0 && loaded < m.frames) statusLabel.textContent = 'Cargando Avatar ' + n + ': ' + loaded + '/' + m.frames;
+      if (loaded % 6 === 0 && loaded < m.frames) statusLabel.textContent = 'Cargando Avatar ' + n + ': ' + loaded + '/' + m.frames;
     }
   }
   await Promise.all([worker(), worker(), worker()]);
@@ -171,7 +198,7 @@ function setAvatar(n) {
     if (avatarJob !== job) return;
     console.warn('Avatar ' + n, error);
     setAvatar(0);
-    statusLabel.textContent = 'No se pudo cargar Avatar ' + n + '. Pulsa su botón para reintentar.';
+    statusLabel.textContent = 'No se pudo cargar Avatar ' + n + ' (red o memoria). Pulsa su botón para reintentar.';
   });
 }
 
