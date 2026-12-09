@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Corredora en 3D - datos reales de carrera</title>
+<meta name="description" content="Esqueleto 3D de una corredora con datos reales de captura de movimiento (Carter et al. 2024, University of Bath, CC BY 4.0). Gira con un dedo, zoom con pellizco.">
+<style>
+  :root { --page: #0d1015; --panel: #151a21; --ink: #e9edf2; --ink2: #9aa4b0; --hairline: #2a313b; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { background: var(--page); color: var(--ink); font: 16px/1.55 system-ui, -apple-system, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; }
+  header h1 { font-size: 24px; margin: 8px 0 2px; }
+  header p { color: var(--ink2); margin: 0 0 6px; }
+  .badge { display: inline-block; font-size: 13px; color: var(--ink2); border: 1px solid var(--hairline); border-radius: 999px; padding: 2px 10px; margin-bottom: 14px; }
+  #rv-wrap { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 22px; }
+  #rv-canvas { width: 100%; display: block; border-radius: 16px; touch-action: none; cursor: grab; background: #0d1015; }
+  .rv-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rv-btn { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--hairline); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+  .rv-btn[aria-pressed="true"] { background: var(--ink); color: var(--page); }
+  .rv-stage { position: relative; }
+  .rv-pm { position: absolute; top: 12px; width: 60px; height: 60px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.55); background: rgba(13,16,21,0.7); color: #fff; font-size: 34px; font-weight: 600; line-height: 1; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; touch-action: manipulation; }
+  #btn-minus { left: 12px; }
+  #btn-plus { right: 12px; }
+  #rv-speed { position: absolute; top: 28px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 18px; font-weight: 600; background: rgba(13,16,21,0.6); padding: 4px 12px; border-radius: 999px; pointer-events: none; }
+  #rv-wrap.avatar-on [data-view], #rv-wrap.avatar-on #btn-auto { display: none; }
+  #rv-wrap.avatar-on #rv-canvas { cursor: default; }
+  #rv-status { color: var(--ink2); font-size: 14px; margin: 0; }
+  #rv-status:empty { display: none; }
+  .rv-btn { touch-action: manipulation; }
+  .rv-btn:focus-visible, .rv-pm:focus-visible { outline: 2px solid #22c7e6; outline-offset: 3px; }
+  section { background: var(--panel); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 16px; margin: 0 0 14px; }
+  section h2 { font-size: 17px; margin: 0 0 8px; }
+  dl { margin: 0; }
+  dt { font-weight: 600; margin-top: 8px; }
+  dt:first-child { margin-top: 0; }
+  dd { margin: 2px 0 0; color: var(--ink2); }
+  .nota { border-left: 3px solid #22c7e6; padding: 6px 12px; color: var(--ink2); margin-top: 10px; font-size: 15px; }
+  footer { color: var(--ink2); font-size: 14px; margin-top: 18px; }
+  footer a { color: #22c7e6; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Corredora en 3D</h1>
+    <p>Esqueleto con datos reales de captura 3D. Arrastra con el dedo sobre la figura para girar la vista.</p>
+    <span class="badge">2,2 s reales en bucle</span>
+  </header>
+
+  <div id="rv-wrap">
+    <div class="rv-stage">
+      <canvas id="rv-canvas" aria-label="Esqueleto 3D de la corredora en movimiento"></canvas>
+      <button type="button" id="btn-minus" class="rv-pm" aria-label="Más lento">&minus;</button>
+      <div id="rv-speed" aria-live="polite">x0,25</div>
+      <button type="button" id="btn-plus" class="rv-pm" aria-label="Más rápido">+</button>
+    </div>
+    <div class="rv-row" role="group" aria-label="Vistas">
+      <button type="button" class="rv-btn" data-view="Lateral">Lateral</button>
+      <button type="button" class="rv-btn" data-view="Frontal">Frontal</button>
+      <button type="button" class="rv-btn" data-view="Trasera">Trasera</button>
+      <button type="button" class="rv-btn" data-view="Cenital">Cenital</button>
+      <button type="button" class="rv-btn" data-view="3/4">3/4</button>
+    </div>
+    <div class="rv-row" role="group" aria-label="Velocidad">
+      <button type="button" class="rv-btn" id="btn-pausa">Pausa</button>
+      <button type="button" class="rv-btn" data-speed="0.1">x0,1</button>
+      <button type="button" class="rv-btn" data-speed="0.25">x0,25</button>
+      <button type="button" class="rv-btn" data-speed="0.5">x0,5</button>
+      <button type="button" class="rv-btn" data-speed="1">Real (x1)</button>
+      <button type="button" class="rv-btn" id="btn-auto">Girar sola</button>
+    </div>
+    <div class="rv-row" role="group" aria-label="Zoom">
+      <button type="button" class="rv-btn" id="btn-zoom-out" aria-label="Alejar">Zoom −</button>
+      <button type="button" class="rv-btn" id="btn-zoom-in" aria-label="Acercar">Zoom +</button>
+      <button type="button" class="rv-btn" id="btn-zoom-reset">Restablecer zoom</button>
+    </div>
+    <div class="rv-row" role="group" aria-label="Modo de representación">
+      <button type="button" class="rv-btn" id="btn-skeleton">Esqueleto</button>
+      <button type="button" class="rv-btn" id="btn-av1">Avatar 1</button>
+      <button type="button" class="rv-btn" id="btn-av2">Avatar 2</button>
+    </div>
+    <p id="rv-status" role="status" aria-live="polite"></p>
+  </div>
+
+  <section>
+    <h2>Cómo se maneja</h2>
+    <dl>
+      <dt>Girar</dt><dd>Arrastra con un dedo a derecha o izquierda para dar vueltas alrededor de la figura, y arriba o abajo para subir o bajar la cámara.</dd>
+      <dt>Zoom</dt><dd>Pellizca con dos dedos, usa la rueda del ratón o los botones de zoom. Disponible en todos los modos.</dd>
+      <dt>Botones</dt><dd>+ y &minus; sobre la imagen suben y bajan la velocidad. Debajo, vistas fijas, pausa, velocidades fijas y giro automático (solo esqueleto).</dd>
+      <dt>Avatar 1 y Avatar 2</dt><dd>Ilustraciones de perfil, recortadas sin fondo y animadas a partir de los ángulos de la captura. La vista lateral queda fija, sin arrastre ni giro automático. Se mantienen zoom, velocidad y pausa. Durante la carga se muestra provisionalmente el esqueleto lateral. Pulsa el mismo avatar otra vez o Esqueleto para volver, incluso durante la carga. Los avatares son decorativos, no son dato de captura.</dd>
+      <dt>Colores</dt><dd>Lado derecho en cian, lado izquierdo en naranja, tronco y cabeza en blanco.</dd>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Qué es dato real y qué es ajuste</h2>
+    <dl>
+      <dt>Fuente</dt><dd>Carter, Chen, Cazzola, Trewartha y Preatoni (2024), University of Bath, <a href="https://doi.org/10.15125/BATH-01341" rel="noopener">doi:10.15125/BATH-01341</a>, licencia CC BY 4.0. Corredora P002 a 12,4 km/h en cinta, archivo P002_flatrun_norm_1.c3d, 250 Hz.</dd>
+      <dt>Real (x, y, z)</dt><dd>Posición 3D de pelvis, hombros, codos, muñecas, rodilla derecha, tobillos, talones y pies, de 3 zancadas consecutivas (2,2 s).</dd>
+      <dt>Ajuste</dt><dd>Longitud fija de cada segmento (media del ensayo). Caderas calculadas desde la pelvis. Cabeza y manos dibujadas con tamaño estimado. Rodilla izquierda calculada: el marcador no existe en el archivo.</dd>
+      <dt>Ajuste</dt><dd>Figura centrada en la cinta, suelo en el punto más bajo de los pies, y suavizado de los últimos 0,4 s (máx. 3,5 cm) para que el bucle enlace sin salto. Reproducción a 125 Hz.</dd>
+      <dt>Avatar</dt><dd>Los avatares son decorativos: ilustraciones 2D que acompañan la carrera. No son dato de captura.</dd>
+    </dl>
+    <div class="nota">Por defecto va a x0,25 para que se vea el paso. Con «Real» va a velocidad natural.</div>
+  </section>
+
+  <footer>
+    Datos de <a href="https://doi.org/10.15125/BATH-01341" rel="noopener">Carter et al. (2024), University of Bath</a>, licencia <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">CC BY 4.0</a>. Nada se envía desde esta página.
+  </footer>
+</main>
+<script src="runner-data.js"></script>
+<script src="app.js?v=avatar-controls-3"></script>
+</body>
+</html>
